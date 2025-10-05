@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trình Dịch Phụ Đề SRT bằng Gemini</title>
+    <style>
+        :root {
+            --primary-color: #4285F4;
+            --secondary-color: #34A853;
+            --background-color: #f8f9fa;
+            --text-color: #202124;
+            --border-color: #dadce0;
+            --card-bg: #ffffff;
+            --font-family: 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
+        }
+        body {
+            font-family: var(--font-family);
+            background-color: var(--background-color);
+            color: var(--text-color);
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background-color: var(--card-bg);
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: var(--primary-color);
+            text-align: center;
+            margin-bottom: 25px;
+            font-size: 2em;
+        }
+        .section {
+            margin-bottom: 25px;
+        }
+        label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #5f6368;
+        }
+        input[type="text"],
+        input[type="password"],
+        input[type="file"],
+        textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            box-sizing: border-box;
+            font-size: 1em;
+            transition: border-color 0.2s;
+        }
+        textarea {
+            min-height: 150px;
+            resize: vertical;
+        }
+        input[type="text"]:focus,
+        input[type="password"]:focus,
+        textarea:focus {
+            border-color: var(--primary-color);
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.1);
+        }
+        .button {
+            display: block;
+            width: 100%;
+            padding: 15px;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 1.1em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s, box-shadow 0.2s;
+        }
+        .button:hover:not(:disabled) {
+            background-color: #1a73e8;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+        }
+        .button:disabled {
+            background-color: #9e9e9e;
+            cursor: not-allowed;
+        }
+        .output-controls {
+            display: none;
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .output-controls .button {
+            width: 100%;
+            background-color: var(--secondary-color);
+        }
+        .output-controls .button:hover {
+            background-color: #2e8b57;
+        }
+        #status {
+            margin-top: 20px;
+            text-align: center;
+            font-weight: 500;
+            min-height: 24px;
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-radius: 50%;
+            border-top: 4px solid var(--primary-color);
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+            display: none;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📝 Trình Dịch Phụ Đề SRT</h1>
+
+    <div class="section">
+        <label for="apiKey">Khóa API Gemini của bạn:</label>
+        <input type="password" id="apiKey" placeholder="Nhập khóa API của bạn vào đây">
+    </div>
+
+    <div class="section">
+        <label for="srtFile">Tải lên tệp .srt:</label>
+        <input type="file" id="srtFile" accept=".srt">
+    </div>
+
+    <div class="section">
+        <label for="prompt">Lời nhắc (Prompt) cho Gemini:</label>
+        <textarea id="prompt"></textarea>
+    </div>
+
+    <button id="translateBtn" class="button">Bắt đầu Dịch</button>
+
+    <div id="status"></div>
+    <div class="loader" id="loader"></div>
+
+    <div class="section" id="outputSection" style="display:none;">
+        <label for="result">Kết quả:</label>
+        <textarea id="result" readonly></textarea>
+        <div class="output-controls" id="outputControls">
+            <button id="copyBtn" class="button">Sao chép Toàn bộ</button>
+            <button id="downloadBtn" class="button">Tải xuống tệp .srt</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        // Elements
+        const apiKeyInput = document.getElementById('apiKey');
+        const srtFileInput = document.getElementById('srtFile');
+        const promptTextarea = document.getElementById('prompt');
+        const translateBtn = document.getElementById('translateBtn');
+        const statusDiv = document.getElementById('status');
+        const loader = document.getElementById('loader');
+        const outputSection = document.getElementById('outputSection');
+        const resultTextarea = document.getElementById('result');
+        const outputControls = document.getElementById('outputControls');
+        const copyBtn = document.getElementById('copyBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+
+        // Constants
+        const CHUNK_SIZE = 100; // Số lượng dòng thoại mỗi lần gửi
+        const DELAY_MS = 15000; // 15 giây chờ giữa các lần gọi API
+
+        // Default prompt
+        const defaultPrompt = `Dịch file srt được cung cấp sang tiếng Việt sao cho thời gian được khớp, tránh hiện tượng srt tiếng việt lệch quá nhiều về thời gian so với srt gốc. Trình bày cho đúng dạng file srt, sao cho các dòng thoại cách nhau mới 1 dòng trống (1 dòng trống - số thứ tự - thời gian- câu thoại-dòng trống). Tránh viết liền. Nếu file quá dài, hãy tách ra thành các phần riêng cho đầy đủ. Kết quả trả về chỉ bao gồm nội dung srt đã dịch, không thêm bất kỳ lời giải thích nào khác.`;
+        promptTextarea.value = defaultPrompt;
+
+        // API Key persistence
+        apiKeyInput.value = localStorage.getItem('geminiApiKey') || '';
+        apiKeyInput.addEventListener('input', () => {
+            localStorage.setItem('geminiApiKey', apiKeyInput.value);
+        });
+        
+        // Main translation logic
+        translateBtn.addEventListener('click', async () => {
+            const apiKey = apiKeyInput.value.trim();
+            const file = srtFileInput.files[0];
+            const prompt = promptTextarea.value.trim();
+
+            if (!apiKey) {
+                alert('Vui lòng nhập khóa API Gemini.');
+                return;
+            }
+            if (!file) {
+                alert('Vui lòng chọn một tệp .srt.');
+                return;
+            }
+
+            // UI state for processing
+            setLoading(true);
+            resultTextarea.value = '';
+
+            try {
+                const srtContent = await file.text();
+                const srtBlocks = srtContent.split(/\r?\n\r?\n/).filter(block => block.trim() !== '');
+                const chunks = [];
+                for (let i = 0; i < srtBlocks.length; i += CHUNK_SIZE) {
+                    chunks.push(srtBlocks.slice(i, i + CHUNK_SIZE).join('\n\n'));
+                }
+
+                let finalTranslatedSrt = '';
+                for (let i = 0; i < chunks.length; i++) {
+                    statusDiv.textContent = `Đang dịch phần ${i + 1}/${chunks.length}... (Vui lòng chờ)`;
+                    try {
+                        const translatedChunk = await callGeminiApi(prompt, chunks[i], apiKey);
+                        finalTranslatedSrt += translatedChunk + '\n\n';
+                        resultTextarea.value = finalTranslatedSrt; // Update in real-time
+
+                        if (i < chunks.length - 1) {
+                            statusDiv.textContent = `Đã dịch xong phần ${i + 1}/${chunks.length}. Đang chờ ${DELAY_MS / 1000} giây...`;
+                            await delay(DELAY_MS);
+                        }
+                    } catch (error) {
+                        throw new Error(`Lỗi khi dịch phần ${i + 1}: ${error.message}`);
+                    }
+                }
+
+                resultTextarea.value = finalTranslatedSrt.trim();
+                statusDiv.textContent = '✅ Dịch hoàn tất!';
+                outputSection.style.display = 'block';
+                outputControls.style.display = 'flex';
+
+            } catch (error) {
+                statusDiv.textContent = `❌ Lỗi: ${error.message}`;
+                console.error(error);
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        async function callGeminiApi(prompt, srtChunk, apiKey) {
+            const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`;
+            
+            const requestBody = {
+                contents: [{
+                    parts: [
+                        { text: prompt },
+                        { text: "\n\n--- Dưới đây là nội dung file SRT cần dịch ---\n\n" },
+                        { text: srtChunk }
+                    ]
+                }],
+                generationConfig: {
+                    temperature: 0.3,
+                    topK: 1,
+                    topP: 1,
+                    maxOutputTokens: 8192,
+                },
+            };
+
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(requestBody)
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(`Lỗi API: ${errorData.error?.message || response.statusText}`);
+            }
+
+            const data = await response.json();
+            if (!data.candidates || !data.candidates[0].content.parts[0].text) {
+                console.log("Phản hồi không hợp lệ từ API:", data);
+                throw new Error('Không nhận được nội dung hợp lệ từ Gemini. Vui lòng kiểm tra log console.');
+            }
+            return data.candidates[0].content.parts[0].text;
+        }
+
+        // Helper functions
+        function setLoading(isLoading) {
+            translateBtn.disabled = isLoading;
+            loader.style.display = isLoading ? 'block' : 'none';
+            if (!isLoading) {
+                statusDiv.textContent = '';
+            }
+        }
+
+        function delay(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+        
+        // Output controls
+        copyBtn.addEventListener('click', () => {
+            navigator.clipboard.writeText(resultTextarea.value).then(() => {
+                copyBtn.textContent = 'Đã sao chép!';
+                setTimeout(() => { copyBtn.textContent = 'Sao chép Toàn bộ'; }, 2000);
+            }, (err) => {
+                alert('Không thể sao chép: ', err);
+            });
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            const originalFileName = srtFileInput.files[0].name.replace('.srt', '');
+            const blob = new Blob([resultTextarea.value], { type: 'text/plain;charset=utf-8' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `${originalFileName}_translated.srt`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+    });
+</script>
+
+</body>
+</html>
