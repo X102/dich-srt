@@ -179,7 +179,7 @@
 
         // Constants
         const CHUNK_SIZE = 100; // Số lượng dòng thoại mỗi lần gửi
-        const DELAY_MS = 15000; // 15 giây chờ giữa các lần gọi API
+        const DELAY_MS = 6000; // 6 giây chờ giữa các lần gọi API
 
         // Default prompt
         const defaultPrompt = `Dịch file srt được cung cấp sang tiếng Việt sao cho thời gian được khớp, tránh hiện tượng srt tiếng việt lệch quá nhiều về thời gian so với srt gốc. Trình bày cho đúng dạng file srt, sao cho các dòng thoại cách nhau mới 1 dòng trống (1 dòng trống - số thứ tự - thời gian- câu thoại-dòng trống). Tránh viết liền. Nếu file quá dài, hãy tách ra thành các phần riêng cho đầy đủ. Kết quả trả về chỉ bao gồm nội dung srt đã dịch, không thêm bất kỳ lời giải thích nào khác.`;
